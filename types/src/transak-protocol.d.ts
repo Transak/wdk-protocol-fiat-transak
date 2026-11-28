@@ -34,7 +34,11 @@ export default class TransakProtocol extends FiatProtocol {
     /** @private */
     private _supportedCryptoAssetsCache;
     /** @private */
+    private _supportedCryptoAssetsRequest;
+    /** @private */
     private _supportedFiatCurrenciesCache;
+    /** @private */
+    private _supportedFiatCurrenciesRequest;
     /** @private */
     private _cacheThreshold;
     /** @private */
@@ -100,7 +104,11 @@ export default class TransakProtocol extends FiatProtocol {
     /** @private */
     private _fetchAndCacheSupportedCryptoAssets;
     /** @private */
+    private _fetchSupportedCryptoAssets;
+    /** @private */
     private _fetchAndCacheSupportedFiatCurrencies;
+    /** @private */
+    private _fetchSupportedFiatCurrencies;
     /**
      * Retrieves a list of supported crypto assets from the provider.
      * @override

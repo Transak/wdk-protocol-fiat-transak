@@ -630,6 +630,99 @@ describe('wdk-protocol-fiat-transak', () => {
     })
   })
 
+  describe.each([
+    ['getSupportedCryptoAssets', DUMMY_CRYPTO],
+    ['getSupportedFiatCurrencies', DUMMY_FIAT]
+  ])('%s concurrent caching', (method, data) => {
+    test('should share an in-flight request and cache its result', async () => {
+      let resolveFetch
+      global.fetch = jest.fn().mockImplementation(() => new Promise((resolve) => { resolveFetch = resolve }))
+
+      const first = transak[method]()
+      const second = transak[method]()
+
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      resolveFetch({ ok: true, json: async () => ({ response: data }) })
+
+      const results = await Promise.all([first, second])
+      expect(results[0]).toEqual(results[1])
+      expect(results[0]).toHaveLength(data.length)
+      expect(await transak[method]()).toEqual(results[0])
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+    })
+
+    test('should share refresh requests after the cache expires', async () => {
+      let now = 0
+      const clock = jest.spyOn(Date, 'now').mockImplementation(() => now)
+      try {
+        transak = new TransakProtocol(undefined, { ...config, cacheTime: 100 })
+        global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ response: data }) })
+        await transak[method]()
+
+        now = 100
+        let resolveFetch
+        global.fetch.mockImplementation(() => new Promise((resolve) => { resolveFetch = resolve }))
+        const first = transak[method]()
+        const second = transak[method]()
+
+        expect(global.fetch).toHaveBeenCalledTimes(2)
+        resolveFetch({ ok: true, json: async () => ({ response: [] }) })
+        await expect(Promise.all([first, second])).resolves.toEqual([[], []])
+        expect(await transak[method]()).toEqual([])
+      } finally {
+        clock.mockRestore()
+      }
+    })
+
+    test('should keep sequential requests uncached when cacheTime is zero', async () => {
+      transak = new TransakProtocol(undefined, { ...config, cacheTime: 0 })
+      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ response: data }) })
+
+      await transak[method]()
+      await transak[method]()
+
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+    })
+
+    test.each(['network', 'http', 'body'])('should allow a retry after a shared %s failure', async (failure) => {
+      let rejectFetch
+      let resolveFetch
+      global.fetch = jest.fn().mockImplementation(() => new Promise((resolve, reject) => {
+        resolveFetch = resolve
+        rejectFetch = reject
+      }))
+      const requests = Promise.allSettled([transak[method](), transak[method]()])
+
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      if (failure === 'network') rejectFetch(new Error('Network unavailable'))
+      if (failure === 'http') resolveFetch({ ok: false, status: 503, statusText: 'Unavailable' })
+      if (failure === 'body') resolveFetch({ ok: true, json: async () => ({ response: {} }) })
+
+      const results = await requests
+      expect(results.map(({ status }) => status)).toEqual(['rejected', 'rejected'])
+      expect(results[0].reason).toBe(results[1].reason)
+
+      global.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: data }) })
+      await expect(transak[method]()).resolves.toHaveLength(data.length)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  test('should fetch crypto assets and fiat currencies independently', async () => {
+    global.fetch = createFetchMock()
+
+    const [crypto, fiat] = await Promise.all([
+      transak.getSupportedCryptoAssets(),
+      transak.getSupportedFiatCurrencies(),
+      transak.getSupportedCryptoAssets(),
+      transak.getSupportedFiatCurrencies()
+    ])
+
+    expect(crypto[0].code).toBe('ETH')
+    expect(fiat[0].code).toBe('USD')
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+  })
+
   describe('getSupportedCountries', () => {
     // isBuyAllowed/isSellAllowed both mirror the country's own isAllowed flag.
     const DUMMY_COUNTRIES = [
