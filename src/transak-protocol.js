@@ -456,7 +456,13 @@ class TransakProtocol extends FiatProtocol {
     this._supportedCryptoAssetsCache = undefined
 
     /** @private */
+    this._supportedCryptoAssetsRequest = undefined
+
+    /** @private */
     this._supportedFiatCurrenciesCache = undefined
+
+    /** @private */
+    this._supportedFiatCurrenciesRequest = undefined
 
     /** @private */
     this._cacheThreshold = cacheTime
@@ -734,32 +740,16 @@ class TransakProtocol extends FiatProtocol {
 
   /** @private */
   async _fetchAndCacheSupportedCryptoAssets () {
+    if (this._supportedCryptoAssetsRequest) return this._supportedCryptoAssetsRequest
+
     const now = Date.now()
 
     if (!this._supportedCryptoAssetsCache || (now - this._supportedCryptoAssetsCache.timestamp >= this._cacheThreshold)) {
-      const url = new URL('/cryptocoverage/api/v1/public/crypto-currencies', this._apiOrigin)
-
-      const resp = await fetch(url.toString(), {
-        headers: {
-          accept: 'application/json',
-          'x-api-key': this._apiKey
-        }
-      })
-
-      if (!resp.ok) {
-        throw new TransakApiError(`Failed to fetch Transak supported crypto assets: ${resp.status} ${resp.statusText}`)
-      }
-
-      const body = await resp.json()
-      const data = body.response ?? body
-
-      if (!Array.isArray(data)) {
-        throw new TransakApiError('Failed to fetch Transak supported crypto assets')
-      }
-
-      this._supportedCryptoAssetsCache = {
-        timestamp: now,
-        data
+      this._supportedCryptoAssetsRequest = this._fetchSupportedCryptoAssets(now)
+      try {
+        return await this._supportedCryptoAssetsRequest
+      } finally {
+        this._supportedCryptoAssetsRequest = undefined
       }
     }
 
@@ -767,37 +757,73 @@ class TransakProtocol extends FiatProtocol {
   }
 
   /** @private */
+  async _fetchSupportedCryptoAssets (timestamp) {
+    const url = new URL('/cryptocoverage/api/v1/public/crypto-currencies', this._apiOrigin)
+
+    const resp = await fetch(url.toString(), {
+      headers: {
+        accept: 'application/json',
+        'x-api-key': this._apiKey
+      }
+    })
+
+    if (!resp.ok) {
+      throw new TransakApiError(`Failed to fetch Transak supported crypto assets: ${resp.status} ${resp.statusText}`)
+    }
+
+    const body = await resp.json()
+    const data = body.response ?? body
+
+    if (!Array.isArray(data)) {
+      throw new TransakApiError('Failed to fetch Transak supported crypto assets')
+    }
+
+    this._supportedCryptoAssetsCache = { timestamp, data }
+    return data
+  }
+
+  /** @private */
   async _fetchAndCacheSupportedFiatCurrencies () {
+    if (this._supportedFiatCurrenciesRequest) return this._supportedFiatCurrenciesRequest
+
     const now = Date.now()
 
     if (!this._supportedFiatCurrenciesCache || (now - this._supportedFiatCurrenciesCache.timestamp >= this._cacheThreshold)) {
-      const url = new URL('/fiat/public/v1/currencies/fiat-currencies', this._apiOrigin)
-
-      const resp = await fetch(url.toString(), {
-        headers: {
-          accept: 'application/json',
-          'x-api-key': this._apiKey
-        }
-      })
-
-      if (!resp.ok) {
-        throw new TransakApiError(`Failed to fetch Transak supported fiat currencies: ${resp.status} ${resp.statusText}`)
-      }
-
-      const body = await resp.json()
-      const data = body.response ?? body
-
-      if (!Array.isArray(data)) {
-        throw new TransakApiError('Failed to fetch Transak supported fiat currencies')
-      }
-
-      this._supportedFiatCurrenciesCache = {
-        timestamp: now,
-        data
+      this._supportedFiatCurrenciesRequest = this._fetchSupportedFiatCurrencies(now)
+      try {
+        return await this._supportedFiatCurrenciesRequest
+      } finally {
+        this._supportedFiatCurrenciesRequest = undefined
       }
     }
 
     return this._supportedFiatCurrenciesCache?.data || []
+  }
+
+  /** @private */
+  async _fetchSupportedFiatCurrencies (timestamp) {
+    const url = new URL('/fiat/public/v1/currencies/fiat-currencies', this._apiOrigin)
+
+    const resp = await fetch(url.toString(), {
+      headers: {
+        accept: 'application/json',
+        'x-api-key': this._apiKey
+      }
+    })
+
+    if (!resp.ok) {
+      throw new TransakApiError(`Failed to fetch Transak supported fiat currencies: ${resp.status} ${resp.statusText}`)
+    }
+
+    const body = await resp.json()
+    const data = body.response ?? body
+
+    if (!Array.isArray(data)) {
+      throw new TransakApiError('Failed to fetch Transak supported fiat currencies')
+    }
+
+    this._supportedFiatCurrenciesCache = { timestamp, data }
+    return data
   }
 
   /**
